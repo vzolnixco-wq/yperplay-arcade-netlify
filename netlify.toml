@@ -8,6 +8,7 @@
 
 [functions]
   node_bundler = "esbuild"
+  included_files = ["node_modules/sql.js/dist/sql-wasm-inline.js", "node_modules/sql.js/package.json"]
 
 # Admin panel page (the API behind it is protected by a signed, expiring login cookie).
 [[redirects]]
