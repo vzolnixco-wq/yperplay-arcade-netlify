@@ -332,7 +332,7 @@
     const userId=currentUser&&currentUser.id,key=walletKey(userId);let previous=null;
     try{previous=parseWallet(localStorage.getItem(key));localStorage.setItem(key,String(demoBalance));}catch(e){}
     updateWalletUI();
-    if(syncServer&&userId&&previous!==null){const sent=demoBalance;apiPost('/api/account/balance',{id:userId,expected:previous,diamonds:sent}).then(result=>{const current=parseWallet(localStorage.getItem(key));if(current===sent&&Number.isFinite(Number(result.diamonds))){localStorage.setItem(key,String(result.diamonds));demoBalance=Number(result.diamonds);updateWalletUI();}}).catch(error=>{if(error.status===403){showToast('This account is blocked by an administrator.');}});}
+    if(syncServer&&userId&&previous!==null){const sent=demoBalance;apiPost('/api/account/balance',{id:userId,expected:previous,diamonds:sent,passwordSalt:currentUser.passwordSalt,passwordHash:currentUser.passwordHash}).then(result=>{const current=parseWallet(localStorage.getItem(key));if(current===sent&&Number.isFinite(Number(result.diamonds))){localStorage.setItem(key,String(result.diamonds));demoBalance=Number(result.diamonds);updateWalletUI();}}).catch(error=>{if(error.status===403){showToast('This account is blocked by an administrator.');}});}
   }
   function setLocalWalletBalance(userId,balance){const parsed=parseWallet(balance);if(parsed===null)return false;try{localStorage.setItem(walletKey(userId),String(parsed));}catch(e){return false;}if(currentUser?.id===userId){demoBalance=parsed;updateWalletUI();}return true;}
 
@@ -2292,7 +2292,7 @@
   }
   function scheduleAuthPrompt(){
     clearTimeout(authPromptTimeout);if(currentUser)return;
-    authPromptTimeout=window.setTimeout(()=>{if(!currentUser&&$('#authBackdrop').hidden&&$('#otpBackdrop').hidden&&$('#otpSuccessBackdrop').hidden)openAuthModal('signin');},60000);
+    authPromptTimeout=window.setTimeout(()=>{if(!currentUser&&$('#authBackdrop').hidden&&$('#otpBackdrop').hidden&&$('#otpSuccessBackdrop').hidden&&$('#resetBackdrop').hidden)openAuthModal('signin');},60000);
   }
   function planNextAuthPrompt(){if(!currentUser)scheduleAuthPrompt();}
   function routeForInteraction(target){
@@ -2310,7 +2310,7 @@
     return '#home';
   }
   function guardGuestInteraction(event){
-    if(currentUser||event.target.closest('#authBackdrop,#otpBackdrop,#otpSuccessBackdrop,#logoutBackdrop,.brand,#supportForm'))return false;
+    if(currentUser||event.target.closest('#authBackdrop,#otpBackdrop,#otpSuccessBackdrop,#resetBackdrop,#logoutBackdrop,.brand,#supportForm'))return false;
     const control=event.target.closest('button,a,input,textarea,select,[role="button"]');if(!control)return false;
     if(control.dataset.category==='All games'||control.dataset.category==='Games'||control.dataset.category==='Search'||control.dataset.category==='Support'||control.dataset.category==='About Us'||control.matches('a[href="/about"],a[href="/support"],a[href="/sitemap"],a[href="/"]')||control.id==='mobileMenu'||control.id==='closeMenu'||control.dataset.homeViewAll||control.matches('[data-catalog-filter],[data-catalog-page]')||control.classList.contains('see-all')||control.id==='catalogSearch'||control.id==='clearCatalogSearch')return false;
     event.preventDefault();event.stopImmediatePropagation();pendingRoute=routeForInteraction(event.target);openAuthModal('signin');return true;
@@ -2331,6 +2331,7 @@
         const cached=localUsers.find(item=>item.id===authenticated.id)||localUser;
         user={...(authenticated.profile||{}),...(cached||{}),...authenticated};delete user.profile;
         user.passwordHash=await hashPassword(password,authenticated.passwordSalt);
+        if(Number.isFinite(Number(authenticated.diamonds)))localStorage.setItem(walletKey(user.id),String(authenticated.diamonds));
         if(cached&&cached.id!==user.id)rebindLocalUser(user,cached.id);
         else if(!saveUsers([...loadUsers().filter(item=>item.id!==user.id),user]))throw new Error('Could not save this account in the browser.');
       }
@@ -2340,6 +2341,34 @@
       refreshWalletForUser();reloadRoomFeatureState();updateAuthUI();try{renderDemoHistory();}catch(e){}$('#authBackdrop').hidden=true;showToast(`Welcome back, ${user.name||user.username}`);resumePendingRoute();planNextAuthPrompt();
     }catch(error){status.textContent=error.message||'Sign-in could not be completed in this browser.';}
   }
+  let resetToken='', resetCode='', resetDeadline=0;
+  function resetStep(step){
+    for(const name of ['Email','Code','Password'])$('#reset'+name+'Form').hidden=name!==step;
+    $('#resetStatus').textContent='';
+    const titles={Email:['Reset your password','Enter your account email and we’ll send a unique reset code.'],Code:['Check your email','If an account exists for that email, a reset code has been sent. It expires in 5 minutes.'],Password:['Choose a new password','Your code is verified. Enter and confirm your new password.']};
+    $('#resetTitle').textContent=titles[step][0];$('#resetDescription').textContent=titles[step][1];
+    $('#reset'+step).focus();
+  }
+  $('#forgotPassword').addEventListener('click',()=>{resetToken='';resetCode='';$('#resetEmailForm').reset();$('#resetCodeForm').reset();$('#resetPasswordForm').reset();const identifier=$('#signInIdentifier').value.trim();if(identifier.includes('@'))$('#resetEmail').value=identifier;$('#authBackdrop').hidden=true;$('#resetBackdrop').hidden=false;resetStep('Email');});
+  $('#resetClose').addEventListener('click',()=>{resetToken='';resetCode='';$('#resetPasswordForm').reset();$('#resetBackdrop').hidden=true;openAuthModal('signin');});
+  $('#resetResend').addEventListener('click',()=>resetStep('Email'));
+  $('#resetEmailForm').addEventListener('submit',async event=>{
+    event.preventDefault();const button=event.currentTarget.querySelector('[type=submit]');button.disabled=true;$('#resetStatus').textContent='Sending code…';
+    try{const started=Date.now(),r=await apiPost('/api/account/password/reset/start',{email:$('#resetEmail').value.trim()});resetToken=r.token;resetDeadline=started+r.expiresIn*1000;$('#resetCode').value='';resetStep('Code');}
+    catch(e){$('#resetStatus').textContent=e.message||'Unable to send code.';}finally{button.disabled=false;}
+  });
+  $('#resetCodeForm').addEventListener('submit',async event=>{
+    event.preventDefault();const button=event.currentTarget.querySelector('[type=submit]'),code=$('#resetCode').value.trim().toUpperCase();
+    if(Date.now()>=resetDeadline){$('#resetStatus').textContent='Code expired. Request another code.';return;}
+    button.disabled=true;$('#resetStatus').textContent='Checking code…';try{await apiPost('/api/account/password/reset/verify',{token:resetToken,code});resetCode=code;resetStep('Password');}catch(e){$('#resetStatus').textContent=e.message||'Unable to verify code.';}finally{button.disabled=false;}
+  });
+  $('#resetPasswordForm').addEventListener('submit',async event=>{
+    event.preventDefault();const password=$('#resetPassword').value;if(password!==$('#resetConfirm').value){$('#resetStatus').textContent='Passwords do not match.';return;}
+    const button=event.currentTarget.querySelector('[type=submit]');button.disabled=true;$('#resetStatus').textContent='Saving password…';
+    try{await apiPost('/api/account/password/reset/finish',{token:resetToken,code:resetCode,password});resetToken='';resetCode='';$('#resetPasswordForm').reset();$('#resetBackdrop').hidden=true;openAuthModal('signin');$('#signInIdentifier').value=$('#resetEmail').value;$('#signInPassword').value='';$('#signInStatus').textContent='Password updated. Sign in with your new password.';$('#signInPassword').focus();}
+    catch(e){$('#resetStatus').textContent=e.message||'Unable to save password.';}finally{button.disabled=false;}
+  });
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#resetBackdrop').hidden){event.preventDefault();$('#resetClose').click();}});
   let signupToken='', signupPayload=null, signupDeadline=0, signupTimer=null, verifiedCredentials=null, otpBusy=false;
   const otpInputs=Array.from(document.querySelectorAll('.otp-digits input'));
   function clearOtpDigits(){otpInputs.forEach(input=>{input.value='';input.classList.remove('filled');});}
@@ -2395,6 +2424,7 @@
   async function signUp(event){
     event.preventDefault();const status=$('#signUpStatus');
     const name=$('#signUpName').value.trim(),username=$('#signUpUsername').value.trim(),email=normalizeIdentity($('#signUpEmail').value),country=$('#signUpCountry').value,password=$('#signUpPassword').value,confirm=$('#signUpConfirm').value;
+    if(!/^[a-z0-9]{3,20}$/.test(username)){status.textContent='Use 3–20 lowercase letters and numbers only.';return;}
     if(password.length<8){status.textContent='Use a password with at least 8 characters.';return;}
     if(password!==confirm){status.textContent='The passwords do not match yet.';return;}
     const submit=$('#signupSubmit');if(submit.disabled)return;submit.disabled=true;$('#authClose').disabled=true;$('#authSignInTab').disabled=true;$('#authSignUpTab').disabled=true;status.textContent='Sending verification code…';

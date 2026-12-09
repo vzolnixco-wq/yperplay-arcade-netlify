@@ -14,7 +14,8 @@ window.kikaDatabaseReady = (async () => {
   let accountQueue = Promise.resolve();
   const deletedAccountKeys = new Set();
   const snapshot = () => Object.fromEntries(Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter(k => k !== null).map(k => [k, storage.getItem(k)]));
-  const isVolatile = key => /presence|typing/i.test(String(key));
+  // The server users.diamonds column is authoritative; old cached wallet snapshots must never overwrite it.
+  const isVolatile = key => /presence|typing/i.test(String(key)) || String(key).startsWith('kikabet-sample-wallet-v2:');
   let lastSentSignature = '';
   const belongsToAccount = (key, id) => typeof key === 'string' && !!id && (key.endsWith(`:${id}`) || key.endsWith(`_${id}`));
   const accountSnapshot = id => {
@@ -68,7 +69,7 @@ window.kikaDatabaseReady = (async () => {
         const result = await response.json();
         if (result.state && typeof result.state === 'object' && !Array.isArray(result.state)) {
           for (const [key, value] of Object.entries(result.state)) {
-            if (belongsToAccount(key, activeAccountId) && typeof value === 'string') original.setItem.call(storage, key, value);
+            if (belongsToAccount(key, activeAccountId) && !isVolatile(key) && typeof value === 'string') original.setItem.call(storage, key, value);
           }
         }
       }

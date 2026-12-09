@@ -5,6 +5,11 @@ CREATE TABLE IF NOT EXISTS signup_pending (
  profile_json TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
  attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS password_reset_pending (
+ token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, code_hash TEXT NOT NULL,
+ expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS reset_code_registry (code_hash TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS signup_limits (key TEXT PRIMARY KEY, window_at INTEGER NOT NULL, count INTEGER NOT NULL, last_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
  id TEXT PRIMARY KEY, username TEXT NOT NULL, username_key TEXT NOT NULL UNIQUE,

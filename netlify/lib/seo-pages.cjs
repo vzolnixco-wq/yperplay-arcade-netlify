@@ -87,7 +87,7 @@ function loadGames() {
   for (const g of rows) { const k = g.name.trim().toLowerCase(); g.dupIndex = seen.get(k) || 0; seen.set(k, g.dupIndex + 1); }
   return rows;
 }
-function imageUrl(game) { return /^https:\/\//i.test(game.img) ? game.img : `${SITE}/assets/${encodeURIComponent(game.img)}`; }
+function imageUrl(game) { const img=String(game.img||'').trim(); if(/^https:\/\//i.test(img))return img; if(/^\/?assets\//i.test(img))return `${SITE}/${img.replace(/^\/+/, '')}`; return img?`${SITE}/assets/${encodeURIComponent(img)}`:OG_DEFAULT; }
 function categoryLabel(game) { return String(game.category || '').toLowerCase() === 'slots' ? 'Arcade Game' : game.category; }
 
 function gameMeta(game) {
