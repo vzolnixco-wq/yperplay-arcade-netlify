@@ -14,5 +14,17 @@ function redirectUri(){const raw=process.env.PUBLIC_SITE_URL||'https://hyperplay
 async function google(url,options){let r;try{r=await fetch(url,{...options,signal:AbortSignal.timeout(6000)});}catch{throw Object.assign(new Error('Google could not be reached. Please try again.'),{status:502});}const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error('Google authorization or email delivery failed. Reconnect Gmail and check the Google Cloud setup.'),{status:502});return j;}
 async function token(params){return google('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(params)});}
 async function exchange(code,cfg){const t=await token({code,client_id:cfg.clientId,client_secret:cfg.clientSecret,redirect_uri:redirectUri(),grant_type:'authorization_code'});if(!t.refresh_token)throw Object.assign(new Error('Google did not provide a refresh token. Reconnect and grant consent again.'),{status:400});const info=await google('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:`Bearer ${t.access_token}`}});if(!info.email_verified||String(info.email||'').toLowerCase()!==cfg.email)throw Object.assign(new Error('The Google account must match the configured sender email.'),{status:400});return t.refresh_token;}
-async function send(cfg,to,code,purpose='signup'){const t=await token({client_id:cfg.clientId,client_secret:cfg.clientSecret,refresh_token:cfg.refreshToken,grant_type:'refresh_token'});const kind=purpose==='reset'?'password reset':'verification';const msg=`From: ${cfg.email}\r\nTo: ${to}\r\nSubject: Your HyperPlay ${kind} code\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nYour HyperPlay ${kind} code is ${code}.\r\n\r\nIt expires in 5 minutes. If you did not request this, ignore this email.\r\n`;return google('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:`Bearer ${t.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({raw:Buffer.from(msg).toString('base64url')})});}
+async function send(cfg,to,code,purpose='signup'){
+  // Restrict header values even if a future caller forgets validation.
+  const emailPattern=/^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+  if(!emailPattern.test(cfg.email)||!emailPattern.test(to)) throw new Error('Invalid email address');
+  const {subject,text,html}=require('./auth-email.cjs').renderAuthEmail(code,purpose);
+  const boundary='hyperplay_'+crypto.randomBytes(18).toString('hex');
+  const msg=[`From: HyperPlay-Arcade <${cfg.email}>`,`To: ${to}`,`Subject: ${subject}`,'MIME-Version: 1.0',`Content-Type: multipart/alternative; boundary="${boundary}"`,'',
+    `--${boundary}`,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: 8bit','',text,
+    `--${boundary}`,'Content-Type: text/html; charset=UTF-8','Content-Transfer-Encoding: 8bit','',html.replace(/\r?\n/g,'\r\n'),
+    `--${boundary}--`,''].join('\r\n');
+  const t=await token({client_id:cfg.clientId,client_secret:cfg.clientSecret,refresh_token:cfg.refreshToken,grant_type:'refresh_token'});
+  return google('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:`Bearer ${t.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({raw:Buffer.from(msg).toString('base64url')})});
+}
 module.exports={key,load,save,redirectUri,exchange,send};

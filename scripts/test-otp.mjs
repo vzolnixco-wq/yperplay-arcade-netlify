@@ -18,8 +18,18 @@ r=await call('/api/admin/gmail/connect',{cookie,body:{email:'sender@gmail.com',c
 r=await call('/api/admin/gmail/callback',{cookie,body:{state:'wrong',code:'fake'}});assert.equal(r.status,400);
 r=await call('/api/admin/gmail/callback',{cookie,body:{state,code:'fake'}});assert.equal(r.status,200);r=await call('/api/admin/gmail');assert.equal(r.status,401);
 r=await call('/api/admin/gmail',{cookie});assert.deepEqual({email:r.body.email,connected:r.body.connected},{email:'sender@gmail.com',connected:true});assert.ok(!JSON.stringify(r.body).includes('secret'));
+function assertEmail(message, purpose) {
+  assert.match(message, /From: HyperPlay-Arcade <sender@gmail\.com>/);
+  assert.match(message, /Content-Type: multipart\/alternative; boundary=/);
+  assert.match(message, /Content-Type: text\/plain; charset=UTF-8/);
+  assert.match(message, /Content-Type: text\/html; charset=UTF-8/);
+  assert.match(message, /Never share your code with anyone/i);
+  assert.match(message, purpose === 'reset' ? /Subject: Your HyperPlay-Arcade password reset code/ : /Subject: Your HyperPlay-Arcade verification code/);
+  const code = message.match(purpose === 'reset' ? /code is (R[0-9A-F]{16})/ : /code is (\d{6})/)[1];
+  assert.ok(message.includes(`>${code}</p>`));
+}
 const signup={name:'Test',username:'testuser',email:'test@example.com',country:'Pakistan',password:'password123'};
-r=await call('/api/account/register/start',{body:signup});assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.expiresIn,300);assert.match(sent.at(-1),/expires in 5 minutes/);const token=r.body.token,code=sent.at(-1).match(/code is (\d{6})/)[1];assert.ok(!JSON.stringify(r.body).includes(code));
+r=await call('/api/account/register/start',{body:signup});assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.expiresIn,300);assert.match(sent.at(-1),/expires in 5 minutes/);assertEmail(sent.at(-1),'signup');const token=r.body.token,code=sent.at(-1).match(/code is (\d{6})/)[1];assert.ok(!JSON.stringify(r.body).includes(code));
 r=await call('/api/account/login',{body:{identifier:signup.username,password:signup.password}});assert.notEqual(r.status,200);
 r=await call('/api/account/register/start',{body:signup});assert.equal(r.status,429);
 r=await call('/api/account/register',{body:{token,code:code==='000000'?'000001':'000000'}});assert.equal(r.status,400);
@@ -28,7 +38,7 @@ r=await call('/api/account/register',{body:{token,code}});assert.equal(r.status,
 r=await call('/api/account/login',{body:{identifier:signup.email,password:signup.password}});assert.equal(r.status,200);
 r=await call('/api/account/sync',{body:{id,username:signup.username,email:'changed@example.com'}});assert.equal(r.status,403);
 r=await call('/api/account/register/start',{body:{...signup,email:'uppercase@example.com',username:'Invalid_1'}});assert.equal(r.status,400);
-r=await call('/api/account/password/reset/start',{body:{email:signup.email}});assert.equal(r.status,200,JSON.stringify(r.body));const resetToken=r.body.token,resetCode=sent.at(-1).match(/code is (R[0-9A-F]{16})/)[1];assert.notEqual(resetCode,code);assert.ok(!JSON.stringify(r.body).includes(resetCode));
+r=await call('/api/account/password/reset/start',{body:{email:signup.email}});assert.equal(r.status,200,JSON.stringify(r.body));assertEmail(sent.at(-1),'reset');const resetToken=r.body.token,resetCode=sent.at(-1).match(/code is (R[0-9A-F]{16})/)[1];assert.notEqual(resetCode,code);assert.ok(!JSON.stringify(r.body).includes(resetCode));
 r=await call('/api/account/password/reset/verify',{body:{token:resetToken,code:'R0000000000000000'}});assert.equal(r.status,400);
 r=await call('/api/account/password/reset/verify',{body:{token:resetToken,code:resetCode}});assert.equal(r.status,200);
 r=await call('/api/account/password/reset/finish',{body:{token:resetToken,code:resetCode,password:'newpassword123'}});assert.equal(r.status,200);
