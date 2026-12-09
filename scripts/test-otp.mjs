@@ -18,7 +18,7 @@ r=await call('/api/admin/gmail/callback',{cookie,body:{state:'wrong',code:'fake'
 r=await call('/api/admin/gmail/callback',{cookie,body:{state,code:'fake'}});assert.equal(r.status,200);r=await call('/api/admin/gmail');assert.equal(r.status,401);
 r=await call('/api/admin/gmail',{cookie});assert.deepEqual({email:r.body.email,connected:r.body.connected},{email:'sender@gmail.com',connected:true});assert.ok(!JSON.stringify(r.body).includes('secret'));
 const signup={name:'Test',username:'testuser',email:'test@example.com',country:'Pakistan',password:'password123'};
-r=await call('/api/account/register/start',{body:signup});assert.equal(r.status,200,JSON.stringify(r.body));const token=r.body.token,code=sent.at(-1).match(/code is (\d{6})/)[1];assert.ok(!JSON.stringify(r.body).includes(code));
+r=await call('/api/account/register/start',{body:signup});assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.expiresIn,300);assert.match(sent.at(-1),/expires in 5 minutes/);const token=r.body.token,code=sent.at(-1).match(/code is (\d{6})/)[1];assert.ok(!JSON.stringify(r.body).includes(code));
 r=await call('/api/account/login',{body:{identifier:signup.username,password:signup.password}});assert.notEqual(r.status,200);
 r=await call('/api/account/register/start',{body:signup});assert.equal(r.status,429);
 r=await call('/api/account/register',{body:{token,code:code==='000000'?'000001':'000000'}});assert.equal(r.status,400);
@@ -27,9 +27,9 @@ r=await call('/api/account/register',{body:{token,code}});assert.equal(r.status,
 r=await call('/api/account/login',{body:{identifier:signup.email,password:signup.password}});assert.equal(r.status,200);
 r=await call('/api/account/sync',{body:{id,username:signup.username,email:'changed@example.com'}});assert.equal(r.status,403);
 let now=Date.now();const realNow=Date.now;Date.now=()=>now;
-r=await call('/api/account/register/start',{body:{...signup,email:'expiry@example.com',username:'expireuser'}});assert.equal(r.status,200);const old=r.body.token,oldCode=sent.at(-1).match(/code is (\d{6})/)[1];now+=600001;
+r=await call('/api/account/register/start',{body:{...signup,email:'expiry@example.com',username:'expireuser'}});assert.equal(r.status,200);const old=r.body.token,oldCode=sent.at(-1).match(/code is (\d{6})/)[1];now+=300000;
 r=await call('/api/account/register',{body:{token:old,code:oldCode}});assert.equal(r.status,400);
-r=await call('/api/account/register/start',{body:{...signup,email:'expiry@example.com',username:'expireuser'}});assert.equal(r.status,200);const second=r.body.token,secondCode=sent.at(-1).match(/code is (\d{6})/)[1];r=await call('/api/account/register',{body:{token:second,code:secondCode}});assert.equal(r.status,201);
+r=await call('/api/account/register/start',{body:{...signup,email:'expiry@example.com',username:'expireuser'}});assert.equal(r.status,200);const second=r.body.token,secondCode=sent.at(-1).match(/code is (\d{6})/)[1];assert.notEqual(second,old);r=await call('/api/account/register',{body:{token:old,code:oldCode}});assert.equal(r.status,400);r=await call('/api/account/register',{body:{token:second,code:secondCode}});assert.equal(r.status,201);
 r=await call('/api/account/register/start',{body:{...signup,email:'lock@example.com',username:'lockeduser'}});assert.equal(r.status,200);const lock=r.body.token,lockCode=sent.at(-1).match(/code is (\d{6})/)[1];for(let i=0;i<5;i++){r=await call('/api/account/register',{body:{token:lock,code:lockCode==='000000'?'000001':'000000'}});assert.equal(r.status,400);}r=await call('/api/account/register',{body:{token:lock,code:lockCode}});assert.equal(r.status,400);
 failMail=true;r=await call('/api/account/register/start',{body:{...signup,email:'failed@example.com',username:'faileduser'}});assert.equal(r.status,502);r=await call('/api/account/login',{body:{identifier:'faileduser',password:signup.password}});assert.notEqual(r.status,200);Date.now=realNow;
 console.log('OTP tests passed: configuration, authorization, bypass, delivery, verification, expiry, replay, lockout, resend and failure.');

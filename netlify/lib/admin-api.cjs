@@ -558,8 +558,8 @@ function handle(req,res,url) {
   db.prepare('DELETE FROM signup_pending WHERE email=? OR expires_at<?').run(email,now);
   db.prepare('DELETE FROM signup_limits WHERE window_at<?').run(now-3600000);
   for(const item of hashed)db.prepare('INSERT INTO signup_limits(key,window_at,count,last_at) VALUES(?,?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1,last_at=excluded.last_at').run(item.key,now,now);
-  db.prepare('INSERT INTO signup_pending(token_hash,email,username,name,password_salt,password_hash,profile_json,code_hash,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(tokenHash,email,username,name,salt,passwordHash,JSON.stringify(profile),codeHash,now+600000,now);
-  afterCommit(()=>gmail.send(g,email,code),true);json(res,200,{token,expiresIn:600});
+  db.prepare('INSERT INTO signup_pending(token_hash,email,username,name,password_salt,password_hash,profile_json,code_hash,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(tokenHash,email,username,name,salt,passwordHash,JSON.stringify(profile),codeHash,now+300000,now);
+  afterCommit(()=>gmail.send(g,email,code),true);json(res,200,{token,expiresIn:300});
  }).catch(e=>failed(res,e));return true;}
  if(pathname==='/api/account/register'&&req.method==='POST'){readBody(req).then(body=>{
   const token=cleanText(body.token,100),code=cleanText(body.code,20),now=Date.now();

@@ -2277,6 +2277,7 @@
     window.setTimeout(()=>$(mode==='signup'?'#signUpName':'#signInIdentifier').focus(),50);
   }
   function closeAuthModal(){
+    if($('#signupSubmit').disabled)return;
     $('#authBackdrop').hidden=true;planNextAuthPrompt();
   }
   function setAuthMode(mode){
@@ -2291,7 +2292,7 @@
   }
   function scheduleAuthPrompt(){
     clearTimeout(authPromptTimeout);if(currentUser)return;
-    authPromptTimeout=window.setTimeout(()=>{if(!currentUser&&$('#authBackdrop').hidden)openAuthModal('signin');},60000);
+    authPromptTimeout=window.setTimeout(()=>{if(!currentUser&&$('#authBackdrop').hidden&&$('#otpBackdrop').hidden&&$('#otpSuccessBackdrop').hidden)openAuthModal('signin');},60000);
   }
   function planNextAuthPrompt(){if(!currentUser)scheduleAuthPrompt();}
   function routeForInteraction(target){
@@ -2309,7 +2310,7 @@
     return '#home';
   }
   function guardGuestInteraction(event){
-    if(currentUser||event.target.closest('#authBackdrop,#logoutBackdrop,.brand,#supportForm'))return false;
+    if(currentUser||event.target.closest('#authBackdrop,#otpBackdrop,#otpSuccessBackdrop,#logoutBackdrop,.brand,#supportForm'))return false;
     const control=event.target.closest('button,a,input,textarea,select,[role="button"]');if(!control)return false;
     if(control.dataset.category==='All games'||control.dataset.category==='Games'||control.dataset.category==='Search'||control.dataset.category==='Support'||control.dataset.category==='About Us'||control.matches('a[href="/about"],a[href="/support"],a[href="/sitemap"],a[href="/"]')||control.id==='mobileMenu'||control.id==='closeMenu'||control.dataset.homeViewAll||control.matches('[data-catalog-filter],[data-catalog-page]')||control.classList.contains('see-all')||control.id==='catalogSearch'||control.id==='clearCatalogSearch')return false;
     event.preventDefault();event.stopImmediatePropagation();pendingRoute=routeForInteraction(event.target);openAuthModal('signin');return true;
@@ -2339,42 +2340,107 @@
       refreshWalletForUser();reloadRoomFeatureState();updateAuthUI();try{renderDemoHistory();}catch(e){}$('#authBackdrop').hidden=true;showToast(`Welcome back, ${user.name||user.username}`);resumePendingRoute();planNextAuthPrompt();
     }catch(error){status.textContent=error.message||'Sign-in could not be completed in this browser.';}
   }
-  let signupToken='';
-  function resetSignupVerification(){signupToken='';$('#signupOtpArea').hidden=true;$('#signUpCode').required=false;$('#signUpCode').value='';$('#signupSubmit').textContent='Send verification code →';for(const id of ['signUpName','signUpUsername','signUpEmail','signUpCountry','signUpPassword','signUpConfirm'])$("#"+id).disabled=false;}
-  $('#signupRestart').addEventListener('click',()=>{resetSignupVerification();$('#signUpStatus').textContent='You can request a new code after one minute.';});
+  let signupToken='', signupPayload=null, signupDeadline=0, signupTimer=null, verifiedCredentials=null, otpBusy=false;
+  const otpInputs=Array.from(document.querySelectorAll('.otp-digits input'));
+  function clearOtpDigits(){otpInputs.forEach(input=>{input.value='';input.classList.remove('filled');});}
+  function resetSignupVerification(){
+    signupToken='';signupPayload=null;signupDeadline=0;clearInterval(signupTimer);signupTimer=null;clearOtpDigits();
+  }
+  function updateOtpTimer(){
+    const remaining=Math.max(0,Math.ceil((signupDeadline-Date.now())/1000));
+    const formatted=`${String(Math.floor(remaining/60)).padStart(2,'0')}:${String(remaining%60).padStart(2,'0')}`;
+    $('#otpTimer').innerHTML=remaining?`Code expires in <strong>${formatted}</strong>`:'<strong>Code expired.</strong> Request a new one below.';
+    $('#otpResend').disabled=remaining>0||otpBusy;
+    $('#otpVerify').disabled=remaining===0||otpBusy;
+    if(!remaining){clearInterval(signupTimer);signupTimer=null;}
+  }
+  function startOtpTimer(requestStarted,expiresIn){
+    clearInterval(signupTimer);signupDeadline=requestStarted+(Number(expiresIn)||300)*1000;updateOtpTimer();
+    if(signupDeadline>Date.now())signupTimer=setInterval(updateOtpTimer,1000);
+  }
+  function backToSignup(){
+    if(otpBusy)return;resetSignupVerification();$('#otpBackdrop').hidden=true;$('#authBackdrop').hidden=false;
+    $('#signUpStatus').textContent='';$('#signUpEmail').focus();
+  }
+  function setOtpBusy(busy){otpBusy=busy;$('#otpBack').disabled=busy;$('#otpEdit').disabled=busy;updateOtpTimer();}
+  document.addEventListener('keydown',event=>{
+    const backdrop=!$('#otpBackdrop').hidden?$('#otpBackdrop'):!$('#otpSuccessBackdrop').hidden?$('#otpSuccessBackdrop'):null;
+    if(!backdrop)return;
+    if(event.key==='Escape'){event.preventDefault();if(backdrop.id==='otpBackdrop')backToSignup();else if(!$('#otpSuccessClose').disabled)$('#otpSuccessClose').click();return;}
+    if(event.key!=='Tab')return;
+    const controls=Array.from(backdrop.querySelectorAll('button:not([disabled]),input:not([disabled])')).filter(el=>el.getClientRects().length);
+    if(!controls.length)return;const first=controls[0],last=controls[controls.length-1];
+    if(event.shiftKey&&(document.activeElement===first||!backdrop.contains(document.activeElement))){event.preventDefault();last.focus();}
+    else if(!event.shiftKey&&(document.activeElement===last||!backdrop.contains(document.activeElement))){event.preventDefault();first.focus();}
+  });
+  $('#otpBack').addEventListener('click',backToSignup);
+  $('#otpEdit').addEventListener('click',backToSignup);
+  otpInputs.forEach((input,index)=>{
+    input.addEventListener('input',()=>{
+      const digits=input.value.replace(/\D/g,'');input.value=digits.slice(-1);input.classList.toggle('filled',!!input.value);
+      $('#otpStatus').textContent='';if(input.value&&index<otpInputs.length-1)otpInputs[index+1].focus();
+    });
+    input.addEventListener('keydown',event=>{
+      if(event.key==='Backspace'&&!input.value&&index>0){event.preventDefault();otpInputs[index-1].value='';otpInputs[index-1].classList.remove('filled');otpInputs[index-1].focus();}
+      if(event.key==='ArrowLeft'&&index>0){event.preventDefault();otpInputs[index-1].focus();}
+      if(event.key==='ArrowRight'&&index<otpInputs.length-1){event.preventDefault();otpInputs[index+1].focus();}
+    });
+    input.addEventListener('paste',event=>{
+      const digits=(event.clipboardData?.getData('text')||'').replace(/\D/g,'').slice(0,otpInputs.length-index);
+      if(!digits)return;event.preventDefault();digits.split('').forEach((digit,offset)=>{otpInputs[index+offset].value=digit;otpInputs[index+offset].classList.add('filled');});
+      otpInputs[Math.min(index+digits.length,otpInputs.length-1)].focus();$('#otpStatus').textContent='';
+    });
+    input.addEventListener('focus',()=>input.select());
+  });
   async function signUp(event){
     event.preventDefault();const status=$('#signUpStatus');
     const name=$('#signUpName').value.trim(),username=$('#signUpUsername').value.trim(),email=normalizeIdentity($('#signUpEmail').value),country=$('#signUpCountry').value,password=$('#signUpPassword').value,confirm=$('#signUpConfirm').value;
     if(password.length<8){status.textContent='Use a password with at least 8 characters.';return;}
     if(password!==confirm){status.textContent='The passwords do not match yet.';return;}
-    ensureAllReferralCodes();
-    let users=loadUsers();const normalized=normalizeIdentity(username);
-    const localMatches=users.filter(user=>normalizeIdentity(user.username)===normalized||(email&&user.email&&normalizeIdentity(user.email)===email));
-    if(localMatches.length){for(const oldUser of localMatches){try{const result=await apiPost('/api/account/deleted-status',{id:oldUser.id});if(result.deleted)removeDeletedLocalAccount(oldUser.id);}catch(ignore){}}users=loadUsers();}
-    if(users.some(user=>normalizeIdentity(user.username)===normalized)){status.textContent='That username is already registered in this browser. Sign in with the existing account.';return;}
-    if(email&&users.some(user=>user.email&&normalizeIdentity(user.email)===email)){status.textContent='That email is already registered in this browser. Sign in with the existing account.';return;}
-    status.textContent=signupToken?'Verifying your code…':'Sending verification code…';
-    const submit=$('#signupSubmit');submit.disabled=true;
+    const submit=$('#signupSubmit');if(submit.disabled)return;submit.disabled=true;$('#authClose').disabled=true;$('#authSignInTab').disabled=true;$('#authSignUpTab').disabled=true;status.textContent='Sending verification code…';
     try{
-      const now=Date.now();
-      let referralCode='';
-      try{referralCode=sessionStorage.getItem(REFERRAL_PENDING_KEY)||'';}catch(e){}
+      ensureAllReferralCodes();let users=loadUsers();const normalized=normalizeIdentity(username);
+      const localMatches=users.filter(user=>normalizeIdentity(user.username)===normalized||(email&&user.email&&normalizeIdentity(user.email)===email));
+      for(const oldUser of localMatches){try{const result=await apiPost('/api/account/deleted-status',{id:oldUser.id});if(result.deleted)removeDeletedLocalAccount(oldUser.id);}catch(ignore){}}users=loadUsers();
+      if(users.some(user=>normalizeIdentity(user.username)===normalized))throw new Error('That username is already registered in this browser. Sign in with the existing account.');
+      if(users.some(user=>user.email&&normalizeIdentity(user.email)===email))throw new Error('That email is already registered in this browser. Sign in with the existing account.');
+      const now=Date.now();let referralCode='';try{referralCode=sessionStorage.getItem(REFERRAL_PENDING_KEY)||'';}catch(e){}
       const referrer=/^KIKA-[A-F0-9]{8}$/.test(referralCode)?users.find(item=>String(item.referralCode||'').toUpperCase()===referralCode.toUpperCase()):null;
       const profile={country,phone:'',referralCode:makeReferralCode(users),...(referrer?{referredBy:referrer.id,referredAt:now,referralRewardAmount:REFERRAL_REWARD_DIAMONDS,referralRewardDueAt:now+REFERRAL_DELAY_MS,referralRewardStatus:'pending'}:{})};
-      if(!signupToken){
-        const started=await apiPost('/api/account/register/start',{name,username,email,country,password,profile});
-        signupToken=started.token;$('#signupOtpArea').hidden=false;$('#signUpCode').required=true;for(const id of ['signUpName','signUpUsername','signUpEmail','signUpCountry','signUpPassword','signUpConfirm'])$('#'+id).disabled=true;
-        submit.textContent='Verify and create account →';status.textContent='Code sent. Enter the code from your email.';$('#signUpCode').focus();return;
-      }
-      const registered=await apiPost('/api/account/register',{token:signupToken,code:$('#signUpCode').value.trim()});
-      resetSignupVerification();
-      const user={...profile,...(registered.profile||{}),...registered};delete user.profile;
-      user.passwordHash=await hashPassword(password,registered.passwordSalt);
-      if(!saveUsers([...loadUsers().filter(item=>item.id!==user.id),user]))throw new Error('Account created, but this browser could not save its session. Sign in again to continue.');
-      try{sessionStorage.removeItem(REFERRAL_PENDING_KEY);}catch(e){}
-      currentUser=user;sessionStorage.setItem(AUTH_SESSION_KEY,user.id);refreshWalletForUser();await window.kikaHydrateAccountState?.(user.id,user.passwordSalt,user.passwordHash);await refreshWithdrawalWalletStatus(false);await refreshServerRecords();reloadRoomFeatureState();updateAuthUI();try{renderDemoHistory();}catch(e){}$('#authBackdrop').hidden=true;showToast(`Welcome to HyperPlay-Arcade, ${name}`);resumePendingRoute();planNextAuthPrompt();
-    }catch(error){status.textContent=error.message||'Account creation failed.';}finally{submit.disabled=false;}
+      const payload={name,username,email,country,password,profile},requestStarted=Date.now();
+      const started=await apiPost('/api/account/register/start',payload);
+      signupPayload=payload;signupToken=started.token;clearOtpDigits();$('#otpEmail').textContent=email;$('#otpStatus').textContent='';
+      $('#authBackdrop').hidden=true;$('#otpBackdrop').hidden=false;startOtpTimer(requestStarted,started.expiresIn);otpInputs[0].focus();
+    }catch(error){status.textContent=error.message||'Could not send the verification code.';}finally{submit.disabled=false;$('#authClose').disabled=false;$('#authSignInTab').disabled=false;$('#authSignUpTab').disabled=false;}
   }
+  $('#otpResend').addEventListener('click',async()=>{
+    if(otpBusy||!signupPayload||Date.now()<signupDeadline)return;
+    setOtpBusy(true);$('#otpStatus').textContent='Sending a new code…';const requestStarted=Date.now();
+    try{const started=await apiPost('/api/account/register/start',signupPayload);signupToken=started.token;clearOtpDigits();startOtpTimer(requestStarted,started.expiresIn);$('#otpStatus').textContent='A new code has been sent to your email.';otpInputs[0].focus();}
+    catch(error){$('#otpStatus').textContent=error.message||'Could not resend the code. Please try again.';}finally{setOtpBusy(false);}
+  });
+  $('#otpForm').addEventListener('submit',async event=>{
+    event.preventDefault();if(otpBusy||!signupToken)return;updateOtpTimer();if(Date.now()>=signupDeadline)return;
+    const code=otpInputs.map(input=>input.value).join('');if(!/^\d{6}$/.test(code)){$('#otpStatus').textContent='Please enter all 6 digits.';otpInputs.find(input=>!input.value)?.focus();return;}
+    setOtpBusy(true);$('#otpStatus').textContent='Verifying your code…';
+    try{
+      await apiPost('/api/account/register',{token:signupToken,code});
+      verifiedCredentials={identifier:signupPayload.email,password:signupPayload.password};resetSignupVerification();
+      $('#signUpPassword').value='';$('#signUpConfirm').value='';$('#otpBackdrop').hidden=true;$('#otpSuccessBackdrop').hidden=false;$('#otpSuccessStatus').textContent='';$('#otpContinue').focus();
+    }catch(error){$('#otpStatus').textContent=error.message||'Verification failed. Please try again.';}
+    finally{setOtpBusy(false);}
+  });
+  $('#otpContinue').addEventListener('click',async()=>{
+    if(!verifiedCredentials||$('#otpContinue').disabled)return;const button=$('#otpContinue');button.disabled=true;$('#otpSuccessClose').disabled=true;$('#otpSuccessStatus').textContent='Signing you in…';
+    try{
+      $('#signInIdentifier').value=verifiedCredentials.identifier;$('#signInPassword').value=verifiedCredentials.password;
+      await signIn({preventDefault(){}});
+      if(currentUser){verifiedCredentials=null;$('#signInPassword').value='';$('#otpSuccessBackdrop').hidden=true;$('#signUpForm').reset();}
+      else $('#otpSuccessStatus').textContent=$('#signInStatus').textContent||'Could not sign in. Please try again.';
+    }catch(error){$('#otpSuccessStatus').textContent=error.message||'Could not sign in. Please try again.';}
+    finally{button.disabled=false;$('#otpSuccessClose').disabled=false;}
+  });
+  $('#otpSuccessClose').addEventListener('click',()=>{verifiedCredentials=null;$('#signInPassword').value='';$('#signUpForm').reset();$('#otpSuccessBackdrop').hidden=true;openAuthModal('signin');});
   function loadTransfers(userId){
     try{const list=JSON.parse(localStorage.getItem(`${TRANSFERS_KEY}:${userId}`)||'[]');return Array.isArray(list)?list.filter(item=>item&&(item.type==='sent'||item.type==='received')&&Number.isFinite(Number(item.amount))).sort((a,b)=>Number(b.at||0)-Number(a.at||0)):[];}catch(e){return [];}
   }

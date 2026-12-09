@@ -750,10 +750,46 @@
         <label for="signUpCountry">Country</label><select id="signUpCountry" name="country" required><option value="">Choose your country</option><option>Australia</option><option>Canada</option><option>France</option><option>Germany</option><option>India</option><option>Japan</option><option>Pakistan</option><option>Saudi Arabia</option><option>South Africa</option><option>United Arab Emirates</option><option>United Kingdom</option><option>United States</option><option>Other</option></select>
         <label for="signUpPassword">Password</label><input id="signUpPassword" name="password" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required />
         <label for="signUpConfirm">Confirm password</label><input id="signUpConfirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Re-enter your password" required />
-        <div id="signupOtpArea" hidden><label for="signUpCode">Email verification code</label><input id="signUpCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" /><p>Code expires in 10 minutes. Check your spam folder.</p><button type="button" id="signupRestart">Request a new code / change details</button></div>
         <p class="auth-form-status" id="signUpStatus" role="alert" aria-live="polite"></p><button class="auth-submit" id="signupSubmit" type="submit">Send verification code <span>→</span></button>
       </form>
       <p class="auth-demo-note"><span>ⓘ</span> This prototype saves account details in the browser and Live app server. Use a unique demo password.</p>
+    </section>
+  </div>
+  <div class="otp-backdrop" id="otpBackdrop" hidden>
+    <section class="otp-dialog" role="dialog" aria-modal="true" aria-labelledby="otpTitle" aria-describedby="otpDescription">
+      <button type="button" class="otp-close" id="otpBack" aria-label="Back to registration">×</button>
+      <div class="otp-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3 4.5 6v5.3c0 4.7 3 7.8 7.5 9.7 4.5-1.9 7.5-5 7.5-9.7V6L12 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <span class="otp-eyebrow">ONE LAST STEP</span>
+      <h2 id="otpTitle">Verify your email</h2>
+      <p id="otpDescription">We sent a 6-digit code to <strong id="otpEmail"></strong>. Check your inbox or spam folder.</p>
+      <div class="otp-notice"><span aria-hidden="true">✦</span><span>Your account is almost ready</span></div>
+      <form id="otpForm" novalidate>
+        <div class="otp-label-row"><label for="otpDigit1">Enter verification code</label><span>6 digits</span></div>
+        <div class="otp-digits" role="group" aria-label="Six-digit email verification code">
+          <input id="otpDigit1" aria-label="Digit 1 of 6" inputmode="numeric" autocomplete="one-time-code" maxlength="1" />
+          <input aria-label="Digit 2 of 6" inputmode="numeric" autocomplete="off" maxlength="1" />
+          <input aria-label="Digit 3 of 6" inputmode="numeric" autocomplete="off" maxlength="1" />
+          <input aria-label="Digit 4 of 6" inputmode="numeric" autocomplete="off" maxlength="1" />
+          <input aria-label="Digit 5 of 6" inputmode="numeric" autocomplete="off" maxlength="1" />
+          <input aria-label="Digit 6 of 6" inputmode="numeric" autocomplete="off" maxlength="1" />
+        </div>
+        <p class="otp-timer" id="otpTimer">Code expires in <strong>05:00</strong></p>
+        <p class="otp-status" id="otpStatus" role="alert" aria-live="polite"></p>
+        <button class="otp-primary" id="otpVerify" type="submit">Verify &amp; continue <span aria-hidden="true">→</span></button>
+      </form>
+      <p class="otp-resend-line">Didn't receive a code? <button type="button" id="otpResend" disabled>Resend code</button></p>
+      <button class="otp-edit" type="button" id="otpEdit">← Change registration details</button>
+    </section>
+  </div>
+  <div class="otp-backdrop" id="otpSuccessBackdrop" hidden>
+    <section class="otp-dialog otp-success" role="dialog" aria-modal="true" aria-labelledby="otpSuccessTitle" aria-describedby="otpSuccessDescription">
+      <div class="otp-icon otp-icon-success" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m5 12 4.5 4.5L19 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <span class="otp-eyebrow">YOU'RE ALL SET</span>
+      <h2 id="otpSuccessTitle">OTP verified!</h2>
+      <p id="otpSuccessDescription">Your email is verified and your account is ready. Let's get you into the game.</p>
+      <p class="otp-status" id="otpSuccessStatus" role="alert" aria-live="polite"></p>
+      <button class="otp-primary" type="button" id="otpContinue">Continue to HyperPlay <span aria-hidden="true">→</span></button>
+      <button class="otp-edit" type="button" id="otpSuccessClose">Sign in later</button>
     </section>
   </div>
   <div class="pack-checkout-backdrop" id="diamondPackBackdrop" hidden>
