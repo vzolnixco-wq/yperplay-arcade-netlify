@@ -1,4 +1,11 @@
 module.exports = `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS signup_pending (
+ token_hash TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, username TEXT NOT NULL,
+ name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
+ profile_json TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
+ attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS signup_limits (key TEXT PRIMARY KEY, window_at INTEGER NOT NULL, count INTEGER NOT NULL, last_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
  id TEXT PRIMARY KEY, username TEXT NOT NULL, username_key TEXT NOT NULL UNIQUE,
  name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', diamonds REAL NOT NULL DEFAULT 0,

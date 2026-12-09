@@ -9,7 +9,10 @@ const MAX_BODY = 6 * 1024 * 1024;
 /* Public, read-only responses may be cached by Netlify's CDN so repeat visitors cost no function run. */
 const CDN_CACHED = new Map([['/api/public/catalog', 'public, s-maxage=300, stale-while-revalidate=3600']]);
 
-export default async (request) => {
+// The SQL.js connection and post-commit queue are process-wide. Serialize invocations
+// in this instance; Blob ETags still coordinate separate serverless instances.
+let tail = Promise.resolve();
+async function handle(request) {
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
   const body = method === 'GET' || method === 'HEAD' ? '' : await request.text();
@@ -22,7 +25,7 @@ export default async (request) => {
     const { bytes, etag } = await loadDb();
     last = await runApi(bytes, { method, url: url.pathname + url.search, headers, body, ip });
     if (!last.changed) break;
-    if (await saveDb(last.dbBytes, etag)) { await runAfterCommit(); break; }
+    if (await saveDb(last.dbBytes, etag)) { try { await runAfterCommit(); } catch { return Response.json({error:'Email could not be sent. Please try again in one minute.'},{status:502,headers:{'Cache-Control':'no-store'}}); } break; }
     last = null; // someone else saved first: run the request again on the fresh data
   }
   if (!last) return Response.json({ error: 'The server is busy. Please try again.' }, { status: 503 });
@@ -37,6 +40,7 @@ export default async (request) => {
     out.set('Netlify-Cache-Tag', 'catalog');
   }
   return new Response(last.status === 204 || last.status === 304 ? null : last.body, { status: last.status, headers: out });
-};
+}
+export default function api(request) { const result = tail.then(() => handle(request)); tail = result.catch(() => {}); return result; }
 
 export const config = { path: '/api/*' };

@@ -5,7 +5,7 @@
   "description": "HyperPlay-Arcade on Netlify (static site + Netlify Functions + Netlify Blobs)",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/test-local.mjs"
+    "test": "node scripts/test-local.mjs && node scripts/test-otp.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -21,7 +21,7 @@ Poora project ab sirf Netlify par chalta hai (koi alag server / MySQL / SQLite f
    - `SESSION_SECRET` = koi bhi 40+ random characters
    - (optional) `PUBLIC_SITE_URL` = `https://hyperplay-arcade-games.netlify.app`
 4. Deploy karein. Pehli request par purana database (users, games, requests, sab kuch) khud Netlify Blobs mein import ho jata hai.
-5. Deploy ke baad `netlify/seed/seed-db.cjs` ko repo se delete kar dein (data ab Blobs mein safe hai).
+5. Seed file mein private historical user data hai; repo private rakhein. Blob backup aur migration confirm hone ke baad, seed file delete na karein (import ko iski zaroorat hai); iski content `module.exports = "";` se replace kar sakte hain. Pehle backup lein; fresh site par isse purana data import nahi hoga.
 6. Admin panel: `https://hyperplay-arcade-games.netlify.app/admin-world`
 7. Google Search Console mein site add karein → `https://hyperplay-arcade-games.netlify.app/sitemap.xml` submit karein.
 
@@ -40,3 +40,14 @@ Poora project ab sirf Netlify par chalta hai (koi alag server / MySQL / SQLite f
 npm install
 npm test
 ```
+
+## Email verification and Gmail API setup
+
+New registrations require a valid email and a six-digit code. The code expires after 10 minutes, can be used once, and is locked after five incorrect attempts. A new code may be requested after one minute; hourly limits also apply. Closing the signup dialog keeps the current attempt until the page is refreshed; after a refresh, start again and request a new code. Existing users remain available; this does not retroactively verify them. Email changes are disabled until a separate verified change flow is implemented.
+
+1. Set `SESSION_SECRET` to a long, random, stable secret of at least 32 characters in Netlify. Set `PUBLIC_SITE_URL` to the exact HTTPS site origin. Changing the secret invalidates admin sessions, active codes and stored Gmail credentials; reconnect Gmail afterward. Restrict administrator and Netlify Blob access, and back up the database.
+2. In Google Cloud, enable the Gmail API. Configure the OAuth consent screen and add your Gmail account as a test user while the app is in Testing. Create an OAuth **Web application** client and add `https://hyperplay-arcade-games.netlify.app/admin.html` (or your own `PUBLIC_SITE_URL` followed by `/admin.html`) as an authorized redirect URI. Configure authorized domains and consent branding as Google requires. For wider use Google may require app verification; Testing refresh tokens can expire. This is Gmail API OAuth, not SMTP.
+3. Deploy the updated project to the existing Netlify site, sign in at `/admin-world`, open **Email / Gmail**, enter the complete sender email, OAuth client ID and client secret, and choose **Save and connect Google**. Sign in as that same Google account and approve access. The status will say Connected only after authorization. The secret and refresh token are encrypted at rest using `SESSION_SECRET`; do not commit credentials or share them in chat. If a credential was exposed, rotate it in Google Cloud and reconnect.
+4. Test signup with a real mailbox, check spam, test wrong/expired codes and resend, and confirm the user appears in admin only after verification. If delivery fails, verify the Cloud setup, sender identity, Google consent, quotas and Netlify function logs; reconnect if permission was revoked. Live delivery requires a real deployment and account consent.
+
+**Security limitations:** The original project has client-controlled account/session and wallet flows outside signup (including account balance and some account endpoints). OTP verification does not make those flows secure for real money or sensitive data. Have them redesigned and security-reviewed before production use. Browser-only legacy accounts that were never registered on the server can no longer be imported through account sync; contact the administrator for a safe migration.

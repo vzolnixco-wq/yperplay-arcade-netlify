@@ -2323,12 +2323,7 @@
     event.preventDefault();const status=$('#signInStatus'),identity=normalizeIdentity($('#signInIdentifier').value),password=$('#signInPassword').value;
     status.textContent='Checking your account…';const localUsers=loadUsers(),localUser=localUsers.find(item=>normalizeIdentity(item.username)===identity||(item.email&&normalizeIdentity(item.email)===identity));let authenticated=null;
     try{authenticated=await apiPost('/api/account/login',{identifier:identity,password});}
-    catch(error){
-      if(error.status&&error.status!==404){status.textContent=error.message||'Username/email or password is incorrect.';return;}
-      if(!localUser){status.textContent=error.status===404?'We could not find that username or email. Check it or create an account.':'The server could not be reached, and no saved account was found in this browser.';return;}
-      try{const candidate=await hashPassword(password,localUser.passwordSalt);if(candidate!==localUser.passwordHash){status.textContent='That password does not match this account.';return;}}
-      catch(hashError){status.textContent=hashError.message||'Sign-in could not be completed in this browser.';return;}
-    }
+    catch(error){status.textContent=error.message||'Unable to sign in. Please check your connection.';return;}
     try{
       let user=localUser;
       if(authenticated){
@@ -2344,6 +2339,9 @@
       refreshWalletForUser();reloadRoomFeatureState();updateAuthUI();try{renderDemoHistory();}catch(e){}$('#authBackdrop').hidden=true;showToast(`Welcome back, ${user.name||user.username}`);resumePendingRoute();planNextAuthPrompt();
     }catch(error){status.textContent=error.message||'Sign-in could not be completed in this browser.';}
   }
+  let signupToken='';
+  function resetSignupVerification(){signupToken='';$('#signupOtpArea').hidden=true;$('#signUpCode').required=false;$('#signUpCode').value='';$('#signupSubmit').textContent='Send verification code →';for(const id of ['signUpName','signUpUsername','signUpEmail','signUpCountry','signUpPassword','signUpConfirm'])$("#"+id).disabled=false;}
+  $('#signupRestart').addEventListener('click',()=>{resetSignupVerification();$('#signUpStatus').textContent='You can request a new code after one minute.';});
   async function signUp(event){
     event.preventDefault();const status=$('#signUpStatus');
     const name=$('#signUpName').value.trim(),username=$('#signUpUsername').value.trim(),email=normalizeIdentity($('#signUpEmail').value),country=$('#signUpCountry').value,password=$('#signUpPassword').value,confirm=$('#signUpConfirm').value;
@@ -2355,20 +2353,27 @@
     if(localMatches.length){for(const oldUser of localMatches){try{const result=await apiPost('/api/account/deleted-status',{id:oldUser.id});if(result.deleted)removeDeletedLocalAccount(oldUser.id);}catch(ignore){}}users=loadUsers();}
     if(users.some(user=>normalizeIdentity(user.username)===normalized)){status.textContent='That username is already registered in this browser. Sign in with the existing account.';return;}
     if(email&&users.some(user=>user.email&&normalizeIdentity(user.email)===email)){status.textContent='That email is already registered in this browser. Sign in with the existing account.';return;}
-    status.textContent='Creating your account…';
+    status.textContent=signupToken?'Verifying your code…':'Sending verification code…';
+    const submit=$('#signupSubmit');submit.disabled=true;
     try{
       const now=Date.now();
       let referralCode='';
       try{referralCode=sessionStorage.getItem(REFERRAL_PENDING_KEY)||'';}catch(e){}
       const referrer=/^KIKA-[A-F0-9]{8}$/.test(referralCode)?users.find(item=>String(item.referralCode||'').toUpperCase()===referralCode.toUpperCase()):null;
       const profile={country,phone:'',referralCode:makeReferralCode(users),...(referrer?{referredBy:referrer.id,referredAt:now,referralRewardAmount:REFERRAL_REWARD_DIAMONDS,referralRewardDueAt:now+REFERRAL_DELAY_MS,referralRewardStatus:'pending'}:{})};
-      const registered=await apiPost('/api/account/register',{name,username,email,country,password,profile});
+      if(!signupToken){
+        const started=await apiPost('/api/account/register/start',{name,username,email,country,password,profile});
+        signupToken=started.token;$('#signupOtpArea').hidden=false;$('#signUpCode').required=true;for(const id of ['signUpName','signUpUsername','signUpEmail','signUpCountry','signUpPassword','signUpConfirm'])$('#'+id).disabled=true;
+        submit.textContent='Verify and create account →';status.textContent='Code sent. Enter the code from your email.';$('#signUpCode').focus();return;
+      }
+      const registered=await apiPost('/api/account/register',{token:signupToken,code:$('#signUpCode').value.trim()});
+      resetSignupVerification();
       const user={...profile,...(registered.profile||{}),...registered};delete user.profile;
       user.passwordHash=await hashPassword(password,registered.passwordSalt);
       if(!saveUsers([...loadUsers().filter(item=>item.id!==user.id),user]))throw new Error('Account created, but this browser could not save its session. Sign in again to continue.');
       try{sessionStorage.removeItem(REFERRAL_PENDING_KEY);}catch(e){}
       currentUser=user;sessionStorage.setItem(AUTH_SESSION_KEY,user.id);refreshWalletForUser();await window.kikaHydrateAccountState?.(user.id,user.passwordSalt,user.passwordHash);await refreshWithdrawalWalletStatus(false);await refreshServerRecords();reloadRoomFeatureState();updateAuthUI();try{renderDemoHistory();}catch(e){}$('#authBackdrop').hidden=true;showToast(`Welcome to HyperPlay-Arcade, ${name}`);resumePendingRoute();planNextAuthPrompt();
-    }catch(error){status.textContent=error.message||'Account creation failed.';}
+    }catch(error){status.textContent=error.message||'Account creation failed.';}finally{submit.disabled=false;}
   }
   function loadTransfers(userId){
     try{const list=JSON.parse(localStorage.getItem(`${TRANSFERS_KEY}:${userId}`)||'[]');return Array.isArray(list)?list.filter(item=>item&&(item.type==='sent'||item.type==='received')&&Number.isFinite(Number(item.amount))).sort((a,b)=>Number(b.at||0)-Number(a.at||0)):[];}catch(e){return [];}
